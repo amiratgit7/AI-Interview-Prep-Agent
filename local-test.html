@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>AI Interview Prep — Local Test</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>
+  :root{--ink:#111827;--blue:#2563eb;}
+  *{box-sizing:border-box;}
+  body{font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:#f3f4f6;margin:0;padding:24px;color:var(--ink);}
+  .wrap{max-width:720px;margin:0 auto;}
+  .card{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:20px;margin-bottom:18px;}
+  h1{font-size:22px;margin:0 0 4px;}
+  .sub{color:#6b7280;font-size:14px;margin-bottom:18px;}
+  .warn{background:#fffbeb;border:1px solid #fde68a;color:#92400e;font-size:13px;border-radius:8px;padding:12px;margin-bottom:18px;line-height:1.5;}
+  label{display:block;font-weight:600;font-size:13px;margin:12px 0 4px;}
+  input,textarea,select{width:100%;padding:10px;border:1px solid #d1d5db;border-radius:8px;font-size:14px;font-family:inherit;}
+  textarea{min-height:120px;resize:vertical;}
+  button{background:var(--ink);color:#fff;border:0;padding:12px 18px;border-radius:8px;font-size:15px;font-weight:600;cursor:pointer;margin-top:16px;}
+  button:disabled{opacity:.5;cursor:not-allowed;}
+  .note{font-size:12px;color:#9ca3af;margin-top:6px;}
+  #status{margin-top:14px;font-size:14px;}
+  .badge{display:inline-block;color:#fff;font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px;margin-right:6px;}
+  .q{border:1px solid #e5e7eb;border-radius:10px;padding:16px;margin-bottom:14px;}
+  .wk{border-left:3px solid var(--blue);padding:6px 0 6px 14px;margin-bottom:14px;}
+  h2{font-size:18px;border-bottom:2px solid var(--ink);padding-bottom:6px;margin-top:26px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <h1>🎯 AI Interview Prep — Local Test</h1>
+    <div class="sub">Preview the AI output using the <strong>free Groq</strong> API (Llama 3.3).</div>
+
+    <div class="warn">⚠️ <strong>Heads up:</strong> Groq blocks direct calls from web pages (CORS), so this tester may show <em>"Failed to fetch"</em> even when your key is perfectly fine. That is a browser limitation only — it does <strong>not</strong> mean anything is wrong. The real agent runs inside <strong>n8n</strong> (server-side), which is unaffected. If this page fails, just test in n8n instead.</div>
+
+    <label>Groq API key (<code>gsk_...</code>) — get one free at console.groq.com/keys</label>
+    <input id="key" type="password" placeholder="gsk_..." autocomplete="off" />
+    <div class="note">Paste the raw key only (no "Bearer"). Used only for this direct browser call; never stored.</div>
+
+    <label>Model</label>
+    <select id="model">
+      <option value="llama-3.3-70b-versatile">llama-3.3-70b-versatile (best — recommended)</option>
+      <option value="llama-3.1-8b-instant">llama-3.1-8b-instant (faster/lighter)</option>
+    </select>
+
+    <label>Job Title</label>
+    <input id="title" value="Machine Learning Intern" />
+
+    <label>Experience Level</label>
+    <select id="level">
+      <option>Internship / Entry level</option>
+      <option>Mid level</option>
+      <option>Senior level</option>
+    </select>
+
+    <label>Job Description</label>
+    <textarea id="jd" placeholder="Paste the job description here...">We're seeking an ML intern to help build and evaluate models in Python. You'll work with pandas, scikit-learn and PyTorch, run experiments, and present findings. Coursework in statistics and strong communication required.</textarea>
+
+    <button id="go">Generate Prep Pack</button>
+    <div id="status"></div>
+  </div>
+
+  <div id="result"></div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const catColor = { 'Technical':'#2563eb','Behavioral':'#7c3aed','System Design':'#0891b2','Role-specific':'#059669' };
+const diffColor = { 'Easy':'#16a34a','Medium':'#d97706','Hard':'#dc2626' };
+const esc = (s)=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+
+const SYSTEM = 'You are an expert technical interview coach. Given a job title, experience level, and job description, produce a complete interview preparation pack. Respond with ONLY a single valid JSON object using this exact schema: {"summary": string, "interview_questions": [{"question": string, "category": "Technical"|"Behavioral"|"System Design"|"Role-specific", "difficulty": "Easy"|"Medium"|"Hard", "model_answer": string}], "study_roadmap": [{"week": number, "focus": string, "topics": [string], "resources": [string], "goal": string}]}. Generate 10-12 interview questions covering a realistic mix of the categories, and a 4-week study_roadmap. Tailor difficulty and depth to the stated experience level.';
+
+$('go').addEventListener('click', async () => {
+  const key = $('key').value.trim();
+  if (!key) { $('status').textContent = '⚠️ Enter your free Groq API key first.'; return; }
+
+  $('go').disabled = true;
+  $('status').textContent = '⏳ Asking Groq... (3–10s)';
+  $('result').innerHTML = '';
+
+  const userMsg = `Job Title: ${$('title').value}\nExperience Level: ${$('level').value}\n\nJob Description:\n${$('jd').value}`;
+
+  try {
+    const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'Authorization': 'Bearer ' + key },
+      body: JSON.stringify({
+        model: $('model').value,
+        temperature: 0.7,
+        max_tokens: 8000,
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: SYSTEM },
+          { role: 'user', content: userMsg }
+        ]
+      })
+    });
+    const j = await r.json();
+    if (!r.ok) throw new Error((j.error && j.error.message) || ('HTTP ' + r.status));
+
+    let text = '';
+    try { text = j.choices[0].message.content || ''; } catch (e) { text = ''; }
+    if (!text) throw new Error('Groq returned no content. ' + JSON.stringify(j).slice(0, 300));
+
+    text = text.replace(/```json/gi,'').replace(/```/g,'').trim();
+    const a = text.indexOf('{'), b = text.lastIndexOf('}');
+    if (a !== -1 && b !== -1) text = text.slice(a, b+1);
+    const data = JSON.parse(text);
+
+    render(data);
+    $('status').textContent = '✅ Done! This is exactly what the n8n agent will email.';
+  } catch (e) {
+    const cors = String(e.message).includes('Failed to fetch');
+    $('status').textContent = '❌ ' + e.message + (cors ? ' — this is the expected Groq browser-CORS block, NOT a key problem. Test inside n8n instead (it works server-side).' : '');
+  } finally {
+    $('go').disabled = false;
+  }
+});
+
+function render(data){
+  const qs = (data.interview_questions||[]).map((q,i)=>`
+    <div class="q">
+      <div style="margin-bottom:8px;">
+        <span class="badge" style="background:${catColor[q.category]||'#475569'}">${esc(q.category||'General')}</span>
+        <span class="badge" style="background:${diffColor[q.difficulty]||'#475569'}">${esc(q.difficulty||'Medium')}</span>
+      </div>
+      <div style="font-weight:600;margin-bottom:8px;">Q${i+1}. ${esc(q.question)}</div>
+      <div style="color:#374151;line-height:1.6;"><strong style="color:#6b7280;">Model answer:</strong><br>${esc(q.model_answer)}</div>
+    </div>`).join('');
+  const rm = (data.study_roadmap||[]).map(w=>`
+    <div class="wk">
+      <div style="font-weight:700;">Week ${esc(w.week)} — ${esc(w.focus)}</div>
+      ${(w.topics&&w.topics.length)?`<div style="font-size:13px;color:#374151;margin-top:4px;"><strong>Topics:</strong> ${w.topics.map(esc).join(', ')}</div>`:''}
+      ${(w.resources&&w.resources.length)?`<div style="font-size:13px;color:#374151;margin-top:4px;"><strong>Resources:</strong> ${w.resources.map(esc).join(' · ')}</div>`:''}
+      ${w.goal?`<div style="font-size:13px;color:#059669;margin-top:4px;"><strong>Goal:</strong> ${esc(w.goal)}</div>`:''}
+    </div>`).join('');
+  $('result').innerHTML = `<div class="card">
+    <p style="color:#374151;line-height:1.6;">${esc(data.summary)}</p>
+    <h2>Interview Questions &amp; Model Answers</h2>${qs}
+    <h2>4-Week Study Roadmap</h2>${rm}
+  </div>`;
+}
+</script>
+</body>
+</html>

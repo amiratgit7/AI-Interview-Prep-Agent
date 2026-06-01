@@ -1,0 +1,125 @@
+{
+  "name": "AI Interview Preparation Agent",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "AI Interview Preparation Agent",
+        "formDescription": "Paste a job description and get tailored interview questions, model answers, and a study roadmap delivered to your inbox.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Job Title",
+              "placeholder": "e.g. Machine Learning Intern",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Job Description",
+              "fieldType": "textarea",
+              "placeholder": "Paste the full job description here...",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Experience Level",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  { "option": "Internship / Entry level" },
+                  { "option": "Mid level" },
+                  { "option": "Senior level" }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Your Email",
+              "fieldType": "email",
+              "placeholder": "you@example.com",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {
+          "buttonLabel": "Generate My Prep Pack"
+        }
+      },
+      "id": "form-trigger-node",
+      "name": "Interview Prep Form",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [240, 300],
+      "webhookId": "interview-prep-form"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.groq.com/openai/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "content-type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"llama-3.3-70b-versatile\",\n  \"temperature\": 0.7,\n  \"max_tokens\": 8000,\n  \"response_format\": { \"type\": \"json_object\" },\n  \"messages\": [\n    { \"role\": \"system\", \"content\": \"You are an expert technical interview coach. Given a job title, experience level, and job description, produce a complete interview preparation pack. Respond with ONLY a single valid JSON object (no markdown, no commentary) using this exact schema: {\\\"summary\\\": string (2-3 sentences on what this role tests for), \\\"interview_questions\\\": [{\\\"question\\\": string, \\\"category\\\": one of [\\\"Technical\\\",\\\"Behavioral\\\",\\\"System Design\\\",\\\"Role-specific\\\"], \\\"difficulty\\\": one of [\\\"Easy\\\",\\\"Medium\\\",\\\"Hard\\\"], \\\"model_answer\\\": string (a strong, specific example answer 4-8 sentences)}], \\\"study_roadmap\\\": [{\\\"week\\\": number, \\\"focus\\\": string, \\\"topics\\\": [string], \\\"resources\\\": [string], \\\"goal\\\": string}]}. Generate 10-12 interview questions covering a realistic mix of the categories, and a 4-week study_roadmap. Tailor difficulty and depth to the stated experience level.\" },\n    { \"role\": \"user\", \"content\": {{ JSON.stringify(\"Job Title: \" + $json[\"Job Title\"] + \"\\nExperience Level: \" + $json[\"Experience Level\"] + \"\\n\\nJob Description:\\n\" + $json[\"Job Description\"]) }} }\n  ]\n}",
+        "options": {}
+      },
+      "id": "groq-http-node",
+      "name": "Groq - Generate Prep Pack",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [560, 300],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_YOUR_CREDENTIAL_ID",
+          "name": "Groq API (Authorization Bearer)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// ---- Parse Groq's response and build a styled HTML email ----\nconst form = $('Interview Prep Form').first().json;\nconst resp = $input.first().json;\n\n// Groq (OpenAI-compatible) returns { choices: [ { message: { content: '...' } } ] }\nlet text = '';\ntry { text = resp.choices[0].message.content || ''; } catch (e) { text = ''; }\nif (!text && resp.error) {\n  throw new Error('Groq returned an error: ' + JSON.stringify(resp.error));\n}\n\n// Strip any accidental markdown fences and isolate the JSON object\ntext = text.replace(/```json/gi, '').replace(/```/g, '').trim();\nconst start = text.indexOf('{');\nconst end = text.lastIndexOf('}');\nif (start !== -1 && end !== -1) text = text.slice(start, end + 1);\n\nlet data;\ntry {\n  data = JSON.parse(text);\n} catch (e) {\n  throw new Error('Could not parse Groq JSON response: ' + e.message + '\\n\\nRaw text:\\n' + text.slice(0, 500));\n}\n\nconst jobTitle = form['Job Title'] || 'the role';\nconst level = form['Experience Level'] || '';\nconst email = form['Your Email'];\n\nconst esc = (s) => String(s == null ? '' : s)\n  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\n\nconst badge = (txt, color) => `<span style=\"display:inline-block;background:${color};color:#fff;font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px;margin-right:6px;\">${esc(txt)}</span>`;\nconst catColor = { 'Technical':'#2563eb','Behavioral':'#7c3aed','System Design':'#0891b2','Role-specific':'#059669' };\nconst diffColor = { 'Easy':'#16a34a','Medium':'#d97706','Hard':'#dc2626' };\n\nconst questions = Array.isArray(data.interview_questions) ? data.interview_questions : [];\nconst roadmap = Array.isArray(data.study_roadmap) ? data.study_roadmap : [];\n\nconst qHtml = questions.map((q, i) => `\n  <div style=\"border:1px solid #e5e7eb;border-radius:10px;padding:16px;margin-bottom:14px;\">\n    <div style=\"margin-bottom:8px;\">\n      ${badge(q.category || 'General', catColor[q.category] || '#475569')}\n      ${badge(q.difficulty || 'Medium', diffColor[q.difficulty] || '#475569')}\n    </div>\n    <div style=\"font-weight:600;font-size:15px;color:#111827;margin-bottom:8px;\">Q${i + 1}. ${esc(q.question)}</div>\n    <div style=\"font-size:14px;color:#374151;line-height:1.6;\"><strong style=\"color:#6b7280;\">Model answer:</strong><br>${esc(q.model_answer)}</div>\n  </div>`).join('');\n\nconst rHtml = roadmap.map((w) => `\n  <div style=\"border-left:3px solid #2563eb;padding:6px 0 6px 14px;margin-bottom:14px;\">\n    <div style=\"font-weight:700;color:#111827;\">Week ${esc(w.week)} — ${esc(w.focus)}</div>\n    ${Array.isArray(w.topics) && w.topics.length ? `<div style=\"font-size:13px;color:#374151;margin-top:4px;\"><strong>Topics:</strong> ${w.topics.map(esc).join(', ')}</div>` : ''}\n    ${Array.isArray(w.resources) && w.resources.length ? `<div style=\"font-size:13px;color:#374151;margin-top:4px;\"><strong>Resources:</strong> ${w.resources.map(esc).join(' · ')}</div>` : ''}\n    ${w.goal ? `<div style=\"font-size:13px;color:#059669;margin-top:4px;\"><strong>Goal:</strong> ${esc(w.goal)}</div>` : ''}\n  </div>`).join('');\n\nconst html = `\n<div style=\"font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;max-width:680px;margin:0 auto;color:#111827;\">\n  <div style=\"background:#111827;color:#fff;padding:24px;border-radius:12px 12px 0 0;\">\n    <div style=\"font-size:13px;opacity:.7;letter-spacing:1px;\">AI INTERVIEW PREP PACK</div>\n    <div style=\"font-size:22px;font-weight:700;margin-top:4px;\">${esc(jobTitle)}</div>\n    <div style=\"font-size:13px;opacity:.8;margin-top:2px;\">${esc(level)}</div>\n  </div>\n  <div style=\"padding:24px;border:1px solid #e5e7eb;border-top:none;border-radius:0 0 12px 12px;\">\n    <p style=\"font-size:14px;color:#374151;line-height:1.6;\">${esc(data.summary)}</p>\n    <h2 style=\"font-size:18px;border-bottom:2px solid #111827;padding-bottom:6px;margin-top:28px;\">Interview Questions &amp; Model Answers</h2>\n    ${qHtml}\n    <h2 style=\"font-size:18px;border-bottom:2px solid #111827;padding-bottom:6px;margin-top:28px;\">4-Week Study Roadmap</h2>\n    ${rHtml}\n    <p style=\"font-size:12px;color:#9ca3af;margin-top:28px;text-align:center;\">Generated by your AI Interview Preparation Agent · Powered by Groq (Llama 3.3)</p>\n  </div>\n</div>`;\n\nreturn [{\n  json: {\n    email,\n    jobTitle,\n    subject: `Your Interview Prep Pack: ${jobTitle}`,\n    html,\n    summary: data.summary,\n    interview_questions: questions,\n    study_roadmap: roadmap\n  }\n}];"
+      },
+      "id": "format-node",
+      "name": "Format Prep Pack",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [880, 300]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "={{ $json.subject }}",
+        "emailType": "html",
+        "message": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "gmail-node",
+      "name": "Email Prep Pack",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [1200, 300],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REPLACE_WITH_YOUR_GMAIL_CREDENTIAL_ID",
+          "name": "Gmail account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Interview Prep Form": {
+      "main": [[{ "node": "Groq - Generate Prep Pack", "type": "main", "index": 0 }]]
+    },
+    "Groq - Generate Prep Pack": {
+      "main": [[{ "node": "Format Prep Pack", "type": "main", "index": 0 }]]
+    },
+    "Format Prep Pack": {
+      "main": [[{ "node": "Email Prep Pack", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "active": false
+}
